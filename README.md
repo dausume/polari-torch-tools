@@ -1,0 +1,18 @@
+# polari-torch-tools
+
+Polari's PyTorch engine image (a pinned CPU wheel) and the `torch-engines` WORKER behind one JSON API (:9820) — the way the
+`tensormath` module's third `ComputeImplementation` (`stress-from-strain/torch`, D5) runs on whatever device the topology
+assigns while the core keeps the rows. A submodule of `polari-rf-node`, in the same shape as `polari-eda-tools` and
+`polari-proof-tools`: a separate process, nothing linked into Polari (GPL-3.0-or-later); licences in `LICENSES.md`.
+
+    docker build -t polari-torch-tools:bookworm .            # ARG TORCH_VERSION pins the wheel (2.14.0+cpu)
+    docker run --rm -p 9820:9820 polari-torch-tools:bookworm
+    curl -s localhost:9820/capability
+    # from polari-rf-node: docker compose -p torch-engines -f docker-compose.torch-engines.yml up -d --build
+
+The framework resolves torch through `polari-framework/modules/tensormath/custom/torch_engine.py`: `TORCH_ENGINES_URL` knob
+(always, or refusal) → `import torch` in the framework process (never on the Alpine node image — no musl wheel) → the
+topology's provider `tensormath.engines` (`pol allocate tensormath.engines <instance>`) → an honest refusal.
+
+API: `GET /capability`, `GET /system-info`, `POST /evaluate {"einsum", "operands", "dtype"}` — einsum ONLY (no arbitrary
+code), operand size capped by `TORCH_MAX_ELEMENTS`, `torch.use_deterministic_algorithms(True)`.
