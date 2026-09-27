@@ -29,6 +29,20 @@ def _torch():
     return torch
 
 
+def _process_block():
+    """res-3 contract: this worker process's resident / peak RSS from /proc/self/status (residentMb, peakMb)."""
+    out = {}
+    try:
+        for line in open('/proc/self/status'):
+            if line.startswith('VmRSS:'):
+                out['residentMb'] = round(int(line.split()[1]) / 1024.0, 1)
+            elif line.startswith('VmHWM:'):
+                out['peakMb'] = round(int(line.split()[1]) / 1024.0, 1)
+    except Exception:
+        pass
+    return out
+
+
 def _count(x):
     if isinstance(x, list):
         return sum(_count(v) for v in x) if x and isinstance(x[0], list) else len(x)
@@ -40,7 +54,8 @@ class Capability:
         try:
             t = _torch()
             resp.media = {'worker': 'torch-engines', 'engines': {'torch': {'available': True, 'version': str(t.__version__), 'device': 'cpu', 'threads': int(t.get_num_threads()),
-                                                                          'deterministic': True, 'note': 'einsum only; CPU wheel; use_deterministic_algorithms(True)'}}}
+                                                                          'deterministic': True, 'note': 'einsum only; CPU wheel; use_deterministic_algorithms(True)'}},
+                          'resources': {'ramMb': 400, 'minThreads': 1, 'threadCeiling': int(t.get_num_threads()), 'cpuBenefit': 'sublinear', 'imageMb': 1010, 'fidelity': 'declared', 'note': 'res-2 block (rc-1)'}}
         except Exception as exc:
             resp.media = {'worker': 'torch-engines', 'engines': {'torch': {'available': False, 'error': str(exc)}}}
 
@@ -50,9 +65,9 @@ class SystemInfo:
         try:
             import psutil
             vm = psutil.virtual_memory()
-            resp.media = {'ok': True, 'cpu_count': os.cpu_count(), 'cpu_percent': psutil.cpu_percent(interval=0.1), 'mem_total_bytes': vm.total, 'mem_available_bytes': vm.available, 'worker': 'torch-engines'}
+            resp.media = {'ok': True, 'cpu_count': os.cpu_count(), 'cpu_percent': psutil.cpu_percent(interval=0.1), 'mem_total_bytes': vm.total, 'mem_available_bytes': vm.available, 'worker': 'torch-engines', 'process': _process_block()}
         except Exception:
-            resp.media = {'ok': True, 'cpu_count': os.cpu_count(), 'worker': 'torch-engines'}
+            resp.media = {'ok': True, 'cpu_count': os.cpu_count(), 'worker': 'torch-engines', 'process': _process_block()}
 
 
 class Evaluate:
@@ -73,7 +88,10 @@ class Evaluate:
             t0 = time.perf_counter()
             r = t.einsum(spec, *ts)
             el = time.perf_counter() - t0
+            import resource as _res
+            _ru = _res.getrusage(_res.RUSAGE_SELF)
             resp.media = {'ok': True, 'values': r.tolist(), 'shape': list(r.shape), 'elapsed_s': round(el, 6),
+                          'cost': {'wall_s': round(el, 6), 'peak_rss_mb': round(_ru.ru_maxrss / 1024.0, 1), 'source': 'worker rusage(RUSAGE_SELF): the worker process\'s lifetime peak RSS (torch runs in-process)'},
                           'torch': {'version': str(t.__version__), 'device': str(r.device), 'threads': int(t.get_num_threads()), 'dtype': dtype, 'deterministic': True}}
         except Exception as exc:
             resp.status = falcon.HTTP_422; resp.media = {'ok': False, 'error': 'torch.einsum failed: %s' % exc}
