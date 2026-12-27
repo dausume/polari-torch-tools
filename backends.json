@@ -1,0 +1,69 @@
+{
+  "schema": "polari-torch-backends/1",
+  "torch": "2.14.0",
+  "note": "One worker image per backend, built from ONE Dockerfile (--build-arg TORCH_BACKEND=<id>). A wheel is built for exactly one backend, so 'adaptive' is: `pol resources accelerators` reads a device, picks the first backend in `order` it can run, and names the image and the run flags. Inside the image the code is device-neutral (torch.accelerator). Every rule here carries its source; a rule marked verified:false must be confirmed when its image is first built (the build refuses a wheel the index does not have).",
+  "order": ["cu130", "cu126", "rocm", "xpu", "cpu"],
+  "backends": {
+    "cu130": {
+      "vendor": "nvidia",
+      "title": "NVIDIA CUDA 13.0",
+      "index": "https://download.pytorch.org/whl/cu130",
+      "needs": {"pciVendor": "0x10de", "minComputeCapability": "7.5", "kernelModule": "nvidia", "deviceNodes": ["/dev/nvidiactl"], "dockerRuntime": "nvidia"},
+      "run": ["--gpus", "all"],
+      "hostSetup": "the NVIDIA driver (kernel module nvidia) and the NVIDIA Container Toolkit, so Docker has the nvidia runtime",
+      "source": "pytorch/pytorch issue #190385 (CUDA matrix: CUDA 13 builds drop Maxwell 5.x, Pascal 6.x, Volta 7.0; Turing 7.5 and newer kept)",
+      "verified": true
+    },
+    "cu126": {
+      "vendor": "nvidia",
+      "title": "NVIDIA CUDA 12.6 (older cards)",
+      "index": "https://download.pytorch.org/whl/cu126",
+      "needs": {"pciVendor": "0x10de", "minComputeCapability": "5.0", "kernelModule": "nvidia", "deviceNodes": ["/dev/nvidiactl"], "dockerRuntime": "nvidia"},
+      "run": ["--gpus", "all"],
+      "hostSetup": "the NVIDIA driver (kernel module nvidia) and the NVIDIA Container Toolkit, so Docker has the nvidia runtime",
+      "source": "pytorch/pytorch issue #190385: cu126 is the last build carrying Maxwell/Pascal/Volta; proposed for removal in 2.15, so this backend stays pinned to torch 2.14",
+      "verified": true
+    },
+    "rocm": {
+      "vendor": "amd",
+      "title": "AMD ROCm",
+      "index": "https://download.pytorch.org/whl/rocm7.2",
+      "needs": {"pciVendor": "0x1002", "kernelModule": "amdgpu", "deviceNodes": ["/dev/kfd", "/dev/dri"], "gfxTargets": ["gfx908", "gfx90a", "gfx942", "gfx950", "gfx1030", "gfx1100", "gfx1101", "gfx1102", "gfx1200", "gfx1201"]},
+      "run": ["--device", "/dev/kfd", "--device", "/dev/dri", "--group-add", "video", "--group-add", "render", "--security-opt", "seccomp=unconfined"],
+      "hostSetup": "the amdgpu kernel driver (in mainline Linux) with /dev/kfd; no ROCm install on the host is needed, the wheel carries the user-space runtime",
+      "source": "AMD ROCm 7.2 support matrix (gpucompat.com/rocm/7-2-0 summarising AMD's list); the rocm7.x index name for torch 2.14 is NOT confirmed",
+      "verified": false
+    },
+    "xpu": {
+      "vendor": "intel",
+      "title": "Intel GPU (XPU)",
+      "index": "https://download.pytorch.org/whl/xpu",
+      "needs": {"pciVendor": "0x8086", "kernelModuleAny": ["xe", "i915"], "deviceNodes": ["/dev/dri"], "intelFamilies": ["alchemist", "battlemage", "meteor-lake", "arrow-lake", "lunar-lake", "panther-lake", "ponte-vecchio"]},
+      "run": ["--device", "/dev/dri", "--group-add", "render"],
+      "hostSetup": "the i915 or xe kernel driver (in mainline Linux); the wheel carries the Level Zero user-space runtime",
+      "source": "docs.pytorch.org get_start_xpu (2.12-2.16): Arc A/B-Series, Core Ultra Series 1-3 with Arc graphics, Data Center GPU Max. Arc A-Series has no native FP64",
+      "verified": true
+    },
+    "cpu": {
+      "vendor": "any",
+      "title": "CPU",
+      "index": "https://download.pytorch.org/whl/cpu",
+      "needs": {},
+      "run": [],
+      "hostSetup": "nothing",
+      "source": "always available; the image this worker shipped with before backends (torch==2.14.0+cpu)",
+      "verified": true
+    }
+  },
+  "intelDeviceIds": {
+    "note": "PCI device id -> family, only for families XPU supports; any other Intel display device is an iGPU XPU does not support. Ranges from the Linux kernel's include/drm/intel/pciids.h (the i915/xe id tables).",
+    "alchemist": ["0x5690-0x56c1"],
+    "battlemage": ["0xe202-0xe212"],
+    "meteor-lake": ["0x7d40", "0x7d45", "0x7d55", "0x7d60", "0x7dd5"],
+    "arrow-lake": ["0x7d41", "0x7d51", "0x7d67", "0x7dd1"],
+    "lunar-lake": ["0x6420", "0x64a0", "0x64b0"],
+    "panther-lake": ["0xb080-0xb0b0"],
+    "ponte-vecchio": ["0x0bd0-0x0bdb"],
+    "verified": false
+  }
+}
