@@ -25,3 +25,7 @@ fine-tune shape (AFTU an hour), measured; one run at a time, niced, budget cappe
 Proved live 2026-12-27 on pol-core (image `polari-torch-tools:cpu`, torch 2.14.0+cpu, `--cpus 2 --memory 3g`, bound to
 127.0.0.1): `pol resources benchmark --device cpu --size medium` gave matmul 0.146 TFLOP/s, copy 11.2 GB/s, decode
 10.0 GB/s, a training step at 0.555 of the matmul (the CPU prior is 0.5), fine-tune 1.7 AFTU per ATU (the prior 1.5).
+
+`POST /collective` (off unless `TORCH_ALLOW_COLLECTIVE=1`): a gloo all-reduce between workers, the collective a
+cross-vendor cluster must use. Proved live 2026-12-27: two workers on pol-core (1 CPU each, one docker network),
+64 MB, 10.0 Gb/s bus bandwidth: gloo's ceiling on one host, not a NIC's.

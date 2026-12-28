@@ -19,6 +19,9 @@ backend resolves through polari-framework/modules/tensormath/custom/torch_engine
                      what this device ACHIEVES (torch_benchmark.py): matmul TFLOP/s, copy and decode GB/s, a training
                      step (ATU an hour) and the fine-tune shape (AFTU an hour), each measured here. One run at a time
                      (409 while one runs); the run is niced so it never starves the device's other work.
+  POST /collective   {"rank": 0, "world": 2, "master": "<rank 0's address>", "port": 29500, "mb": 64, "seconds": 10}
+                     a gloo all-reduce between workers (ask every one at once): the bus bandwidth a cross-vendor
+                     cluster gets. OFF unless TORCH_ALLOW_COLLECTIVE=1 (it opens TCP to the named peer).
 """
 import json
 import os
@@ -140,6 +143,28 @@ class Evaluate:
 
 
 _BENCH_LOCK = threading.Lock()
+ALLOW_COLLECTIVE = os.environ.get('TORCH_ALLOW_COLLECTIVE', '') == '1'   # off by default: it opens TCP to a peer
+
+
+class Collective:
+    def on_post(self, req, resp):
+        if not ALLOW_COLLECTIVE:
+            resp.status = falcon.HTTP_403; resp.media = {'ok': False, 'error': 'collective probes are off on this worker (TORCH_ALLOW_COLLECTIVE=1 turns them on)'}; return
+        body = req.media if isinstance(req.media, dict) else {}
+        if not _BENCH_LOCK.acquire(blocking=False):
+            resp.status = falcon.HTTP_409; resp.media = {'ok': False, 'error': 'a benchmark is already running here'}; return
+        try:
+            import torch_benchmark as tb
+            t = _torch()
+            out = tb.collective(t, body.get('rank'), body.get('world', 2), body.get('master'), body.get('port', 29500),
+                                mb=body.get('mb', 64), seconds=body.get('seconds', 10))
+            if not out.get('ok'):
+                resp.status = falcon.HTTP_422
+            resp.media = out
+        except Exception as exc:
+            resp.status = falcon.HTTP_500; resp.media = {'ok': False, 'error': 'collective failed: %s' % exc}
+        finally:
+            _BENCH_LOCK.release()
 
 
 class Benchmark:
@@ -180,3 +205,4 @@ app.add_route('/capability', Capability())
 app.add_route('/system-info', SystemInfo())
 app.add_route('/evaluate', Evaluate())
 app.add_route('/benchmark', Benchmark())
+app.add_route('/collective', Collective())

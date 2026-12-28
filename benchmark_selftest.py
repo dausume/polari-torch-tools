@@ -137,6 +137,14 @@ try:
     res = cl.simulate_post('/benchmark', json={'device': 'cpu', 'seconds': 500})
     check('route: a refused budget is 422', res.status_code == 422, res.text[:200])
     check('route: the worker niced itself to at least 10', os.nice(0) >= 10, os.nice(0))
+    res = cl.simulate_post('/collective', json={'rank': 0, 'world': 2, 'master': 'peer'})
+    check('collective: off by default (403), it opens TCP to a peer', res.status_code == 403 and 'TORCH_ALLOW_COLLECTIVE' in res.json['error'])
+    svc.ALLOW_COLLECTIVE = True
+    res = cl.simulate_post('/collective', json={'rank': 5, 'world': 2, 'master': 'peer'})
+    check('collective: a rank outside the world is refused (422)', res.status_code == 422, res.text[:200])
+    res = cl.simulate_post('/collective', json={'rank': 0, 'world': 2})
+    check('collective: no master is refused (422)', res.status_code == 422 and 'master' in res.json['error'], res.text[:200])
+    svc.ALLOW_COLLECTIVE = False
 except ImportError:
     print('SKIP: falcon is not installed here (the route checks run in the image)')
 

@@ -149,3 +149,48 @@ def run(t, accelerator=None, seconds=20.0, size='small'):
     if not accelerator:
         out['notes'].append('CPU: fp32 (bf16 on older CPUs has no fast path)')
     return out
+
+
+def collective(t, rank, world, master, port, mb=64, seconds=10.0, timeout_s=60.0):
+    """A gloo all-reduce between `world` workers (this one is `rank`), the collective a cross-vendor cluster must use
+    (NCCL, RCCL and oneCCL do not talk to each other; gloo goes through host memory over TCP). Every worker is
+    asked at about the same time with the same master, port and size. Returns the bus bandwidth, the figure the
+    cluster model's link efficiency stands for: busbw = algbw x 2(n-1)/n (a ring all-reduce moves that much a member).
+    """
+    import datetime
+    try:
+        rank, world, port, mb, seconds = int(rank), int(world), int(port), float(mb), float(seconds)
+    except (TypeError, ValueError):
+        return {'ok': False, 'error': 'rank, world, port, mb and seconds must be numbers'}
+    if not (world >= 2 and 0 <= rank < world and 1024 <= port <= 65535 and 0 < mb <= 512 and 0 < seconds <= MAX_SECONDS):
+        return {'ok': False, 'error': 'world >= 2, 0 <= rank < world, port 1024-65535, mb in (0, 512], seconds in (0, %g]'
+                                      % MAX_SECONDS}
+    if not str(master or '').strip():
+        return {'ok': False, 'error': 'master (the address of rank 0) is required'}
+    dist = t.distributed
+    dist.init_process_group('gloo', init_method='tcp://%s:%d' % (master, port), rank=rank, world_size=world,
+                            timeout=datetime.timedelta(seconds=timeout_s))
+    try:
+        x = t.ones(int(mb * 1024 * 1024 / 4), dtype=t.float32)
+        for _ in range(2):
+            dist.all_reduce(x)
+        # every rank must run the same number of all-reduces: rank 0 decides how many fit in `seconds`, and says so
+        t0 = time.perf_counter()
+        dist.all_reduce(x)
+        one = max(time.perf_counter() - t0, 1e-6)
+        n = t.tensor([max(3, int(seconds / one))], dtype=t.int64)
+        dist.broadcast(n, src=0)
+        runs = int(n.item())
+        dist.barrier()
+        t0 = time.perf_counter()
+        for _ in range(runs):
+            dist.all_reduce(x)
+        el = time.perf_counter() - t0
+    finally:
+        dist.destroy_process_group()
+    nbytes = mb * 1024 * 1024
+    algbw = nbytes * runs / el
+    return {'ok': True, 'backend': 'gloo', 'rank': rank, 'world': world, 'mb': mb, 'runs': runs,
+            'elapsed_s': round(el, 3), 'algbw_gbps': round(algbw * 8 / 1e9, 3),
+            'busbw_gbps': round(algbw * 2 * (world - 1) / world * 8 / 1e9, 3),
+            'note': 'busbw in Gb/s: compare with the link rate for the efficiency the cluster model assumes (0.9)'}
