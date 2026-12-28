@@ -21,3 +21,7 @@ code), operand size capped by `TORCH_MAX_ELEMENTS`, `torch.use_deterministic_alg
 this device ACHIEVES under PyTorch — matmul TFLOP/s, copy and decode GB/s, a training step (ATU an hour) and the
 fine-tune shape (AFTU an hour), measured; one run at a time, niced, budget capped at 120 s. Selftest without a wheel:
 `python3 benchmark_selftest.py` (a stand-in torch: the arithmetic and the route, not a speed).
+
+Proved live 2026-12-27 on pol-core (image `polari-torch-tools:cpu`, torch 2.14.0+cpu, `--cpus 2 --memory 3g`, bound to
+127.0.0.1): `pol resources benchmark --device cpu --size medium` gave matmul 0.146 TFLOP/s, copy 11.2 GB/s, decode
+10.0 GB/s, a training step at 0.555 of the matmul (the CPU prior is 0.5), fine-tune 1.7 AFTU per ATU (the prior 1.5).
