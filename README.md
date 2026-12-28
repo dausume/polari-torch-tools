@@ -16,3 +16,8 @@ topology's provider `tensormath.engines` (`pol allocate tensormath.engines <inst
 
 API: `GET /capability`, `GET /system-info`, `POST /evaluate {"einsum", "operands", "dtype"}` — einsum ONLY (no arbitrary
 code), operand size capped by `TORCH_MAX_ELEMENTS`, `torch.use_deterministic_algorithms(True)`.
+
+`POST /benchmark {"seconds": 20, "size": "small"|"medium", "device": "accelerator"|"cpu"}` (`torch_benchmark.py`): what
+this device ACHIEVES under PyTorch — matmul TFLOP/s, copy and decode GB/s, a training step (ATU an hour) and the
+fine-tune shape (AFTU an hour), measured; one run at a time, niced, budget capped at 120 s. Selftest without a wheel:
+`python3 benchmark_selftest.py` (a stand-in torch: the arithmetic and the route, not a speed).

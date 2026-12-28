@@ -19,6 +19,7 @@ RUN INDEX=$(python3 -c "import json,sys; print(json.load(open('/srv/backends.jso
 ENV TORCH_BACKEND=${TORCH_BACKEND}
 LABEL org.polari.torch.backend=${TORCH_BACKEND} org.polari.torch.version=${TORCH_VERSION}
 COPY torch_engines_service.py /srv/torch_engines_service.py
+COPY torch_benchmark.py /srv/torch_benchmark.py
 RUN useradd -m -u 1000 worker
 USER worker
 WORKDIR /srv

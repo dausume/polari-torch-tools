@@ -15,9 +15,14 @@ backend resolves through polari-framework/modules/tensormath/custom/torch_engine
                      (the image's GPU; refused when none is visible, never a silent fall back to CPU)
                      -> {ok, values, elapsed_s (the einsum alone), torch: {version, device, threads, dtype}}
                      einsum ONLY — no arbitrary code; operand size is capped (MAX_ELEMENTS) so a request cannot exhaust the worker.
+  POST /benchmark    {"seconds": 20 (budget, <= 120), "size": "small" | "medium", "device": "accelerator" | "cpu"}
+                     what this device ACHIEVES (torch_benchmark.py): matmul TFLOP/s, copy and decode GB/s, a training
+                     step (ATU an hour) and the fine-tune shape (AFTU an hour), each measured here. One run at a time
+                     (409 while one runs); the run is niced so it never starves the device's other work.
 """
 import json
 import os
+import threading
 import time
 
 import falcon
@@ -134,7 +139,44 @@ class Evaluate:
             resp.status = falcon.HTTP_422; resp.media = {'ok': False, 'error': 'torch.einsum failed: %s' % exc}
 
 
+_BENCH_LOCK = threading.Lock()
+
+
+class Benchmark:
+    def on_post(self, req, resp):
+        body = req.media if isinstance(req.media, dict) else {}
+        want = str(body.get('device', 'accelerator') or 'accelerator')
+        if want not in ('cpu', 'accelerator'):
+            resp.status = falcon.HTTP_422; resp.media = {'ok': False, 'error': 'device must be cpu or accelerator'}; return
+        if not _BENCH_LOCK.acquire(blocking=False):
+            resp.status = falcon.HTTP_409; resp.media = {'ok': False, 'error': 'a benchmark is already running here'}; return
+        try:
+            import torch_benchmark as tb
+            t = _torch()
+            try:
+                t.use_deterministic_algorithms(False)     # a speed measurement, not a reference result
+            except Exception:
+                pass
+            try:
+                os.nice(max(0, 10 - os.nice(0)))          # niced to 10 once: the device's other work comes first
+            except Exception:
+                pass
+            acc = _accelerator(t) if want == 'accelerator' else None
+            if want == 'accelerator' and acc is None:
+                resp.status = falcon.HTTP_409; resp.media = {'ok': False, 'error': 'no accelerator visible to this %s worker (ask for device cpu, or pass the GPU in: pol resources accelerators names the flags)' % BACKEND}; return
+            out = tb.run(t, acc, seconds=body.get('seconds', 20), size=str(body.get('size', 'small') or 'small'))
+            if not out.get('ok'):
+                resp.status = falcon.HTTP_422
+            out['torch'] = {'version': str(t.__version__), 'backend': BACKEND, 'threads': int(t.get_num_threads())}
+            resp.media = out
+        except Exception as exc:
+            resp.status = falcon.HTTP_500; resp.media = {'ok': False, 'error': 'benchmark failed: %s' % exc}
+        finally:
+            _BENCH_LOCK.release()
+
+
 app = falcon.App()
 app.add_route('/capability', Capability())
 app.add_route('/system-info', SystemInfo())
 app.add_route('/evaluate', Evaluate())
+app.add_route('/benchmark', Benchmark())
