@@ -65,6 +65,7 @@ FAKE = types.SimpleNamespace(
     matmul=lambda a, b: T(a.shape[0], b.shape[1]), mv=lambda w, v: T(w.shape[0]),
     nn=types.SimpleNamespace(Linear=Linear, GELU=GELU, Sequential=Sequential),
     optim=types.SimpleNamespace(AdamW=AdamW))
+FAKE.cuda = types.SimpleNamespace(get_device_properties=lambda i: types.SimpleNamespace(total_memory=24e9))
 FAKE.accelerator = types.SimpleNamespace(synchronize=lambda: FAKE.calls.__setitem__('sync', FAKE.calls['sync'] + 1))
 
 # ---- on the CPU (no accelerator): fp32, the small CPU sizes
@@ -100,6 +101,8 @@ FAKE.calls.update(sync=0)
 g = tb.run(FAKE, {'type': 'cuda', 'torchDevice': 'cuda', 'count': 1, 'name': 'x'}, seconds=0.05, size='medium')
 check('gpu: bf16 on the torch device, medium sizes (n 4096, d 1024 x 4)', g['ok'] and g['device'] == 'cuda'
       and g['dtype'] == 'bfloat16' and g['matmul']['n'] == 4096 and g['train']['width'] == 1024 and g['train']['layers'] == 4, g)
+check('gpu: the accelerator memory is reported (24 GB); none on the CPU', g['memory_gb'] == 24.0 and r['memory_gb'] is None,
+      (g['memory_gb'], r['memory_gb']))
 check('gpu: every timed region synchronizes', FAKE.calls['sync'] >= 10, FAKE.calls)
 check('gpu: medium MLP = 4 x (8 x 1024^2 + 5 x 1024) = 33.6M params', g['train']['params'] == 4 * (8 * 1024 ** 2 + 5 * 1024))
 

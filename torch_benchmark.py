@@ -2,7 +2,8 @@
 torch_benchmark — what THIS device achieves under PyTorch, measured, so the AI units (resources.custom.ai_units:
 ATU / AFTU / AIU) can stop leaning on published or prior efficiencies. Short, capped, one run at a time.
 
-  run(t, accelerator, seconds=..., size=...)  ->  {ok, device, dtype, matmul, copy, decode, train, finetune, notes}
+  run(t, accelerator, seconds=..., size=...)  ->  {ok, device, dtype, memory_gb, matmul, copy, decode, train, finetune,
+                                                   notes}  (memory_gb: the accelerator's total; None on the CPU)
 
   matmul    square GEMMs (bf16 on a GPU, fp32 on a CPU): 2 n^3 FLOPs each -> the achieved matrix TFLOP/s
   copy      y.copy_(x) of a large buffer: 2 x its bytes each (read + write) -> GB/s
@@ -60,6 +61,14 @@ def _mlp(t, d, layers, dev, dt):
     return t.nn.Sequential(*blocks).to(device=dev, dtype=dt)
 
 
+def _memory_gb(t, dev):
+    """The accelerator's total memory, GB (what bounds the model it holds), or None when torch cannot say."""
+    try:
+        return round(getattr(t, dev).get_device_properties(0).total_memory / 1e9, 2)
+    except Exception:
+        return None
+
+
 def _params(model):
     return sum(p.numel() for p in model.parameters())
 
@@ -83,6 +92,7 @@ def run(t, accelerator=None, seconds=20.0, size='small'):
     each = seconds / 5.0
     out = {'ok': True, 'device': dev, 'accelerator': accelerator, 'dtype': dtype, 'size': size,
            'budget_s': seconds, 'notes': []}
+    out['memory_gb'] = _memory_gb(t, dev) if accelerator else None
     t0 = time.perf_counter()
     with t.no_grad():
         a, b = t.randn(n, n, device=dev, dtype=dt), t.randn(n, n, device=dev, dtype=dt)
